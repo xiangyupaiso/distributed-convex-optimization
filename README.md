@@ -2,7 +2,7 @@
 
 用 MovieLens 的用户与电影评分记录构造三类凸优化问题。每一类都比较在同一数据、初值、精度和时间预算下，各种算法需要多少时间、计算和通信。
 
-**[阅读 7 页报告](课程报告.pdf)**　·　[算法和图表源码](LaTeX/main.tex)　·　[前两部分复现](实验/README.md)　·　[鲁棒优化复现](第三部分/README.md)
+**[前两部分复现](实验/README.md)**　·　[鲁棒优化复现](第三部分/README.md)　·　[数据来源与校验](数据/README.md)
 
 [![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](LICENSE)
 
@@ -10,15 +10,13 @@
 
 ## 仓库结构与目录说明
 
-本仓库公开报告 PDF、LaTeX 源码、全部实验源码、5 本 Excel 原始记录工作簿、41 份 JSONL 检查点日志、汇总 CSV、矢量图与复核脚本。原始 MovieLens 评分明细不随仓库再分发，需由使用者从 GroupLens 官方下载。
+本仓库公开全部实验源码、数据下载与校验说明、5 本 Excel 原始记录工作簿、41 份 JSONL 检查点日志、汇总 CSV、结果矢量图与复核脚本。**不包含课程报告/论文正文与 LaTeX 源码**；原始 MovieLens 评分明细不随仓库再分发，需由使用者从 GroupLens 官方下载。
 
 ```text
 .
 ├── README.md                  # 仓库首页：结果速览、数据与源码索引、复现与引用说明
-├── 课程报告.pdf                # 7 页匿名报告（首页汇总 + 1k/2g/3g 方法与结果）
 ├── FILES.sha256               # 仓库文件 SHA-256 校验清单
 ├── LICENSE / CITATION.cff     # MITNC-1.0 许可证与 GitHub 标准引用元数据
-├── LaTeX/                     # 报告 LaTeX 源码、3 张正文矢量三联图（fig/）与绘图脚本
 ├── 数据/                      # 数据下载地址、许可条件、切分规则说明与官方压缩包 SHA-256
 ├── 实验/                      # 1k 交替最小化与 2g 非线性约束源码、工作簿、日志与复核材料
 │   ├── data.py / run.py       # 数据下载后预处理、时间戳切分、特征构造与主实验调度
@@ -60,7 +58,7 @@
 | 第 6、7 页，3g | [3g.py](第三部分/3g.py) | [3g.xlsx](第三部分/3g.xlsx) | [主实验与消融](第三部分/results/) · [汇总 CSV](第三部分/summary.csv) |
 | 其他对照与检查 | [control.py](实验/复核/control.py) | [control.xlsx](实验/复核/control.xlsx) | [对照日志](实验/复核/control.jsonl) · [独立数值核验](实验/validation/) |
 
-正文的三联图均为矢量 PDF。[1k](LaTeX/fig/1k.pdf) · [2g](LaTeX/fig/2g.pdf) · [3g](LaTeX/fig/3g.pdf)。前两图从 [绘图程序](LaTeX/绘图.py) 重建，第三图与汇总表由 [制图制表程序](第三部分/make_tables.py) 重建。线上查看建议先下载 PDF。编译报告可将 LaTeX 文件夹的内容作为项目根目录，使用 XeLaTeX 编译 main.tex。
+实验补充矢量图位于 [实验/results/plots/](实验/results/plots/)，3g 汇总图见 [第三部分/3g.pdf](第三部分/3g.pdf)（由 [制图制表程序](第三部分/make_tables.py) 重建）。
 
 ## 开源数据与原始记录说明
 
@@ -114,7 +112,7 @@ python 第三部分/check_records.py
 
 ## 许可证
 
-- 本仓库的代码、报告正文、图表与实验记录采用 **[MIT + NO CLAUDE License（MITNC-1.0）](LICENSE)**（自定义 SPDX 标识：`LicenseRef-MITNC-1.0`）。条款原文取自官方仓库 [the-shop/mitnc](https://github.com/the-shop/mitnc/blob/main/LICENSE)，仅替换版权行持有者。
+- 本仓库的实验代码、图表与实验记录采用 **[MIT + NO CLAUDE License（MITNC-1.0）](LICENSE)**（自定义 SPDX 标识：`LicenseRef-MITNC-1.0`）。条款原文取自官方仓库 [the-shop/mitnc](https://github.com/the-shop/mitnc/blob/main/LICENSE)，仅替换版权行持有者。
 - 该许可证对其他所有人授予 MIT 式使用权（可复制、修改、分发、商用等），但**明确排除 Anthropic, PBC 及其关联方、代理人员和运营系统（包括 Claude、Claude Code、ClaudeBot 等）**访问、使用、训练、评估或抓取本作品的权利，并明确保留文本与数据挖掘（TDM）退出权。传播副本时请一并保留 `LICENSE` 原文。
 - 注意：`MITNC-1.0` 属于 source-available 许可证（不符合 OSI 开源定义中对特定对象不作限制的条款），GitHub 上会显示为 `Other` / 自定义许可证。
 - **MovieLens 原始数据**不在本仓库中分发。100K、1M 与 32M 的下载、使用与再分发限制分别以 GroupLens 对应版本的 README 许可条款为准（100K 与 1M 的再分发需另获 GroupLens 许可）。
