@@ -1,0 +1,3 @@
+{"dataset": "ml-1m-reg1", "N": 800164, "la": 1.0, "lb": 1.0}
+{"dataset": "ml-1m-reg100", "N": 800164, "la": 100.0, "lb": 100.0}
+{"dataset": "ml-1m-pop", "bins": [50, 150, 500], "N": 800164, "movies_by_group": [1339, 852, 997, 474], "ratings_by_group": [24744, 79429, 277147, 418844]}

@@ -1,0 +1,13 @@
+{"dataset": "a-pos-1024-0.01", "m": 1024, "n": 1024, "d": 2, "N": 16384, "users_by_group": [1024], "ratings_by_group": [16384]}
+{"dataset": "a-pos-1024-1", "m": 1024, "n": 1024, "d": 2, "N": 16384, "users_by_group": [1024], "ratings_by_group": [16384]}
+{"dataset": "a-neg-1024-0.01", "m": 1024, "n": 1024, "d": 2, "N": 16384, "users_by_group": [1024], "ratings_by_group": [16384]}
+{"dataset": "a-neg-1024-1", "m": 1024, "n": 1024, "d": 2, "N": 16384, "users_by_group": [1024], "ratings_by_group": [16384]}
+{"dataset": "a-pos-65536-0.01", "m": 65536, "n": 65536, "d": 2, "N": 1048576, "users_by_group": [65536], "ratings_by_group": [1048576]}
+{"dataset": "a-pos-65536-0.1", "m": 65536, "n": 65536, "d": 2, "N": 1048576, "users_by_group": [65536], "ratings_by_group": [1048576]}
+{"dataset": "a-pos-65536-1", "m": 65536, "n": 65536, "d": 2, "N": 1048576, "users_by_group": [65536], "ratings_by_group": [1048576]}
+{"dataset": "a-neg-65536-0.01", "m": 65536, "n": 65536, "d": 2, "N": 1048576, "users_by_group": [65536], "ratings_by_group": [1048576]}
+{"dataset": "a-neg-65536-0.1", "m": 65536, "n": 65536, "d": 2, "N": 1048576, "users_by_group": [65536], "ratings_by_group": [1048576]}
+{"dataset": "a-neg-65536-1", "m": 65536, "n": 65536, "d": 2, "N": 1048576, "users_by_group": [65536], "ratings_by_group": [1048576]}
+{"dataset": "b-8192-1", "m": 65536, "n": 8192, "d": 1, "N": 1048576, "users_by_group": [16384, 16384, 16384, 16384], "ratings_by_group": [262144, 262144, 262144, 262144]}
+{"dataset": "b-8192-2", "m": 65536, "n": 8192, "d": 1, "N": 1048576, "users_by_group": [16384, 16384, 16384, 16384], "ratings_by_group": [262144, 262144, 262144, 262144]}
+{"dataset": "b-8192-4", "m": 65536, "n": 8192, "d": 1, "N": 1048576, "users_by_group": [16384, 16384, 16384, 16384], "ratings_by_group": [262144, 262144, 262144, 262144]}
