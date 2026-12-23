@@ -1,0 +1,40 @@
+\pagetitle{3g\quad 从 7\,688 个情景到直接求份额}
+在 MovieLens 1M 上把用户细分成 12 组，允许转移 20\% 的评分份额。四进程下，把全部情景列出来要 7.437 秒，按需添加只用 1.981 秒。直接求份额用 \hit{1.864 秒}，比列全节省 74.9\%。
+
+\heading{表 6\quad 三种做法用了同样的 58 轮，时间差在哪里？}
+\begin{data}{lrrrrrrr}
+&\multicolumn{3}{c}{达标用时（秒）}&&\multicolumn{3}{c}{四进程的协调工作}\\
+\cmidrule(lr){2-4}\cmidrule(l){6-8}
+方法&1 进程&2 进程&4 进程&加速比&情景数&解 LP 次数&选份额用时\\\midrule
+\base{C0 列全情景}&11.861&9.011&7.437&1.59&7\,688&57&5.654 秒\\
+C1 按需添加&6.745&3.458&1.981&3.40&41&97&0.188 秒\\
+\hit{C2 直接求份额}&7.050&3.514&\hit{1.864}&3.78&无需列出&57&0.119 秒\\
+\end{data}
+\textbf{按需加情景和直接求份额，用时接近。}单进程和双进程下，C1 略快。四进程时，C2 比 C1 少用 0.117 秒（5.9\%），其中选份额这一步少用 0.069 秒。
+
+\note{三种方法都做了 1\,087 次稀疏乘法和 1\,010 次同步，每进程通信量为 19.30 MB，含归约与广播。选份额用时包括协调进程构造情景和解线性规划（LP）的时间。总用时还计入准备、回归和逐条验算。各配置独立运行三次，取中位数。}
+
+\vfill
+\heading{图 3\quad 列全情景与直接求份额的拟合工作量相同}
+\includegraphics[width=\linewidth]{fig/3g.pdf}
+\note{左、中图取四进程下用时居中的一次，虚线为 $10^{-5}$。中图 C0 与 C2 的轨迹几乎重合。右图固定 12 组，改变进程数。}
+
+\vfill
+\heading{表 7\quad 把历轮的模型合起来，能否更早达标？}
+\begin{data}{lrrrl}
+四进程，直接求份额&只选一个模型&允许合并&合并后的误差界&结果\\\midrule
+4 组，转移 10\%&第 14 轮&第 11 轮&$1.88\times10^{-6}$&少用 3 轮\\
+12 组，转移 20\%&80 轮未达标&\hit{第 58 轮}&$2.55\times10^{-6}$&三次均达标\\
+\end{data}
+12 组时，只选单个模型的误差界在第 80 轮仍为 $1.91\times10^{-5}$。我们用线性规划给出的权重合并模型，重新检查全部 800\,164 条评分，三次都在第 58 轮达标。
+
+\vfill
+\textbf{如果只有四组呢？}\quad 同样允许转移 20\%，C0、C1、C2 分别用 0.555、0.536、0.537 秒。此时只需列出 15 个候选情景，三种方法用时接近。
+
+\vfill
+\heading{数据、源码与开源仓库}
+完整源码、5 本原始记录工作簿、41 份 JSONL 检查点日志、汇总 CSV、矢量图与复现说明已发布至公开仓库：
+\href{https://github.com/xiangyupaiso/distributed-convex-optimization}{https://github.com/xiangyupaiso/distributed-convex-optimization}。
+原始评分数据需从 \href{https://grouplens.org/datasets/movielens/}{GroupLens MovieLens}（100K / 1M / 32M）官方下载，仓库内提供 SHA-256 校验与切分脚本（\texttt{数据/}）。
+1k、2g 实现与复核位于 \texttt{实验/}，3g 实现位于 \texttt{第三部分/}，本文源码与绘图脚本位于 \texttt{LaTeX/}。
+许可证为 MIT + NO CLAUDE（\texttt{MITNC-1.0}）。

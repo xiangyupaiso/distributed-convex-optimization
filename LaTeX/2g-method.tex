@@ -1,0 +1,46 @@
+\pagetitle{2g\quad 分布式非线性约束优化}
+设第 $j$ 组有 $n_j$ 条评分，占比 $p_j=n_j/N$。用第 2 页的 $e_{ui}$ 定义组损失 $\ell_j=\sum_{(u,i)\in j}e_{ui}^2/(2n_j)$。平均损失和四组损失的共同上限 $t$ 各占一半，求解
+\[
+ \min_{z,t}\ B(z)+\tfrac12 t,\qquad B(z)=R(z)+\tfrac12\sum_{j=1}^4p_j\ell_j(z),
+ \qquad \text{满足}\quad\ell_j(z)\le t\quad(j=1,\ldots,4).
+\]
+\vfill
+\begin{algorithm}{3}{分布式增广拉格朗日法\quad 联合求解、消元与缓存}
+{按用户分片的评分、组号、电影特征，$\lambda=\rho=10$，精度 $\varepsilon=10^{-5}$，最多 200 轮。}
+{用户和电影参数 $z$、共同上限 $t$、四个约束的乘子 $\nu$ 和达标状态。}
+\step{1}{0}{\textbf{对每个工作进程} $p$，\textbf{并行执行}}
+\step{2}{1.5}{保留本地评分和电影参数。置 $z=0$，同步各组平方和，令 $t=\max_j\ell_j$，$\nu_j=p_j/2$。}
+\step{3}{1.5}{\textbf{对} $k=1,\ldots,200$，固定 $\nu$，\textbf{执行}}
+\step{4}{3}{\textbf{重复以下内层步骤}（最多 500 步），令 $v=\nu+\rho\ell(z)$。}
+\step{5a}{4.5}{\textbf{联合求解（B0 及其缓存版）}\quad 保留 $t$，令 $q_j=\max(0,v_j-\rho t)$。}
+\step{5b}{4.5}{\textbf{消元 B1、B2}\quad 按下方公式直接算 $t$，再令 $q_j=\max(0,v_j-\rho t)$。}
+\step{6}{4.5}{若增广目标 $L$ 的误差上界已降至 $0.01/k^4$，转第 11 行。}
+\step{7}{4.5}{本地求 $g=\nabla B+\sum_j q_j\nabla\ell_j$，用 $\ar$ 汇总电影梯度。}
+\step{8}{4.5}{取 $d_z=-D^{-1}g$。联合法试 $t+s(\sum_jq_j-0.5)/(4\rho)$。消元法重算 $t$。}
+\step{9a}{4.5}{\textbf{直接计算 B0、B1}\quad 每试一个步长 $s$，重新汇总 $z+s d_z$ 的四组损失和正则项。}
+\step{9b}{4.5}{\textbf{缓存（B0 缓存版、B2）}\quad 每个方向只汇总一次系数，试步长时直接代入 $s$。}
+\step{10}{4.5}{先试 $s=1$，$L$ 下降不足就减半，最多试 30 次。接受新点后回第 4 行。}
+\step{11}{3}{更新 $\nu\gets q$，用原始评分重算误差。若全部达标或用完预算，退出。}
+\step{12}{1.5}{\textbf{结束外层循环}}
+\step{13}{0}{\textbf{结束并行执行}}
+\step{14}{0}{\textbf{返回} $z,t,\nu$ 和达标状态。}
+\end{algorithm}
+\textbf{第 5b 行。}把 $v_j$ 降序排列。固定 $z$ 后，比较四个数即可求出让增广目标 $L$ 最低的 $t$。
+\[
+ L=B(z)+\tfrac12t+\frac{\|q\|^2-\|\nu\|^2}{2\rho},\qquad q=[v-\rho t]_+,\qquad t=\frac1\rho\max_{h=1,\ldots,4}\frac{\sum_{j=1}^h v_{(j)}-0.5}{h}.
+\]
+\textbf{第 9b 行。}同一方向上，$\ell_j(z+s d_z)=\ell_j(z)+A_js+B_js^2$。记 $e=Xz-y$，$w=Xd_z$，则 $A_j=e_j^\top w_j/n_j$，$B_j=\|w_j\|^2/(2n_j)$。四组和正则项共 10 个系数，只算一次。表 5 再保留 $e+sXd_z$，每轮结束时重算核验。
+
+\textbf{第 8、10 行。}取 $D=\diag(X^\top X+\lambda I)/N$。若 $L$ 的降幅达到一阶预测降幅的 $10^{-4}$ 倍就接受。
+
+\vfill
+\begin{algorithm}{4}{对照算法 B3\quad 指数加权法}
+{算法 3 的分组与精度，$T=200$，$\eta=8/\sqrt{T}$。}
+{平均参数 $\bar z$、对应的最大组损失、平均乘子和达标状态。}
+\step{1}{0}{各进程置 $q_j=p_j/2$。\textbf{对} $k=1,\ldots,T$，\textbf{执行}}
+\step{2}{1.5}{第 $j$ 组取权重 $0.5+q_j/p_j$，用算法 2 解加权回归得到 $z_k$（容差 $10^{-9}$）。}
+\step{3}{1.5}{同步各组平方和，更新 $z_k,q$ 的累计平均。若平均解达标或用完预算，退出。}
+\step{4}{1.5}{$w_j\gets q_j\exp(\eta\ell_j(z_k))$，$q_j\gets w_j/(2\sum_iw_i)$，下一轮加大高误差组的权重。}
+\step{5}{0}{\textbf{结束循环，返回}平均解与达标状态。}
+\end{algorithm}
+\note{内层达标时，$K$ 轮后平均解的目标误差界为\href{https://arxiv.org/abs/1711.05812}{增广拉格朗日法}  $O(1/K)$，\href{https://arxiv.org/abs/2011.03108}{指数加权法}  $O(1/\sqrt K)$ 加内层误差。}
