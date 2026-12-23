@@ -1,0 +1,24 @@
+cff-version: 1.2.0
+message: "如果你使用了本仓库的代码、实验数据或报告结果，请引用本仓库并引用 MovieLens 数据集原始论文。"
+title: "分布式凸优化实验：交替最小化、非线性约束与鲁棒优化"
+abstract: "基于 MovieLens 评分数据比较分布式交替最小化（1k）、非线性约束增广拉格朗日方法（2g）与鲁棒优化情景方法（3g）的计算量、通信量和达标时间，提供源码、工作簿、原始 JSONL 日志与汇总数据。"
+authors:
+  - alias: xiangyupaiso
+date-released: 2026-12-23
+repository-code: "https://github.com/xiangyupaiso/distributed-convex-optimization"
+url: "https://github.com/xiangyupaiso/distributed-convex-optimization"
+license: LicenseRef-MITNC-1.0
+type: software
+references:
+  - type: article
+    title: "The MovieLens Datasets: History and Context"
+    authors:
+      - given-names: F. Maxwell
+        family-names: Harper
+      - given-names: Joseph A.
+        family-names: Konstan
+    journal: "ACM Transactions on Interactive Intelligent Systems"
+    year: 2015
+    volume: 5
+    issue: 4
+    doi: 10.1145/2827872

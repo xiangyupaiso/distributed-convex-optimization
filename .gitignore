@@ -1,0 +1,18 @@
+# 训练数据由使用者从 GroupLens 取得
+实验/data/
+**/rerun/
+*.npz
+*.zip
+*.npy
+__pycache__/
+*.py[cod]
+.venv/
+.env
+build/
+*.aux
+*.synctex.gz
+LaTeX/main.log
+LaTeX/main.out
+LaTeX/main.pdf
+.DS_Store
+Thumbs.db
