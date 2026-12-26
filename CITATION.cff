@@ -1,10 +1,10 @@
 cff-version: 1.2.0
 message: "如果你使用了本仓库的代码、实验数据或报告结果，请引用本仓库并引用 MovieLens 数据集原始论文。"
 title: "分布式凸优化实验：交替最小化、非线性约束与鲁棒优化"
-abstract: "基于 MovieLens 评分数据比较分布式交替最小化（1k）、非线性约束增广拉格朗日方法（2g）与鲁棒优化情景方法（3g）的计算量、通信量和达标时间，提供源码、工作簿、原始 JSONL 日志与汇总数据。"
+abstract: "三类分布式凸优化算法的独立系统研究：块坐标交替最小化（1k）、结构化增广拉格朗日 QCQP（2g）与总变差鲁棒分解（3g）。在可控普适算例族上刻画性能边界与跨算法胜负反转，用 nycflights13、Superconduct、CaliforniaHousing 三个跨领域公开集与 MovieLens 100K/1M/32M 验证计算量、通信量和达标时间，提供源码、工作簿、原始 JSONL 日志与汇总数据。"
 authors:
   - alias: xiangyupaiso
-date-released: 2026-12-23
+date-released: 2026-12-26
 repository-code: "https://github.com/xiangyupaiso/distributed-convex-optimization"
 url: "https://github.com/xiangyupaiso/distributed-convex-optimization"
 license: LicenseRef-MITNC-1.0

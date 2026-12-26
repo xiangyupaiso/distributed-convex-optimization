@@ -1,18 +1,52 @@
 # 1k 与 2g 实验记录
 
-需要核对结果时，先打开 [主实验汇总](results/summary.csv)，按 `dataset`、`device`、`p`、`method` 筛选。每行对应一个实验配置。Excel 的“检查点”工作表包含 `file` 和 `line`，分别指向日志文件和原始行号。
+实验分两层：**系统边界批**（解耦版报告主体：普适算例族 + 跨领域公开集，日志在 [results/systematic/](results/systematic/)）与**大规模主批**（MovieLens 100K/1M/32M）。核对主批结果时，先打开 [主实验汇总](results/summary.csv)，按 `dataset`、`device`、`p`、`method` 筛选。每行对应一个实验配置。Excel 的“检查点”工作表包含 `file` 和 `line`，分别指向日志文件和原始行号。
 
 | 实验 | 代码入口 | 工作簿 | 日志位置 | 达标 / 总次数 |
 |---|---|---|---|---:|
-| 1k 交替最小化与 PCG | [1k.py](1k.py) | [1k.xlsx](1k.xlsx) | [results](results/) 中的 A 系列 | 260 / 260 |
-| 2g 增广拉格朗日法与指数加权法 | [2g.py](2g.py) | [2g.xlsx](2g.xlsx) | [results](results/) 中的 B 系列 | 178 / 211 |
+| 1k 交替最小化与 PCG（主批） | [1k.py](1k.py) | [1k.xlsx](1k.xlsx) | [results](results/) 中的 A 系列 | 260 / 260 |
+| 2g 增广拉格朗日法与指数加权法（主批） | [2g.py](2g.py) | [2g.xlsx](2g.xlsx) | [results](results/) 中的 B 系列 | 178 / 211 |
 | 预条件、验停与初始步长 | [control.py](复核/control.py) | [control.xlsx](复核/control.xlsx) | [control.jsonl](复核/control.jsonl) | 60 / 60 |
 | 沿用步长时的残差复用 | [reuse.py](复核/reuse.py) | [reuse.xlsx](复核/reuse.xlsx) | [reuse.jsonl](复核/reuse.jsonl) | 18 / 18 |
+| 1k 错位角 / 相图 / 航班（系统批） | [1k_subspace_misalign.py](1k_subspace_misalign.py)、[1k_coupling_regime.py](1k_coupling_regime.py)、[1k_public_flights.py](1k_public_flights.py) | 同名 3 本 xlsx | [results/systematic/](results/systematic/) 1k 系列 | 1,192 / 1,192 |
+| 2g 刚性 / 容差 / 重数 / 超导（系统批） | [2g_stiffness_cache.py](2g_stiffness_cache.py)、[2g_tol_and_multiplicity.py](2g_tol_and_multiplicity.py)、[2g_public_superconduct.py](2g_public_superconduct.py) | 同名 3 本 xlsx | [results/systematic/](results/systematic/) 2g 系列 | 585 / 725 |
 
-主实验 471 次，另有 78 次配对复核。33 次未达标记录均来自 B3，在第 200 轮停止。主实验和复核分别计时。用 Python 3.10 或以上版本在本目录执行以下命令即可离线比对四本 Excel 与 16,237 条检查点记录，无需安装依赖或重新跑实验。
+主批 471 次，另有 78 次配对复核；33 次未达标记录均来自 B3，在第 200 轮停止。系统批 1k/2g 共 1,917 次运行记录，140 次未达标为 B3 外层预算耗尽与 B0 内层触顶，均保留末态误差。各批分别计时，不混算。用 Python 3.10 或以上版本在本目录执行以下命令即可离线比对主批四本 Excel 与 16,237 条检查点记录，无需安装依赖或重新跑实验。
 
 ```bash
 python check_records.py
+```
+
+## 系统边界批（普适算例与跨领域公开集）
+
+通用实现为 [als_general.py](als_general.py)（A0–A3+SC）与 [qcqp_general.py](qcqp_general.py)（B0–B3 各变体）。统一零点初值、屏障起跑，计时含 `common_prep`、`method_prep`、`solve`、`verify` 四段，取各进程最大墙钟；通信按每进程归约调用次数与双精度逻辑字节统计；同一算例循环轮换重复 3–5 次取中位数。
+
+| 脚本 | 内容 | 关键设定 |
+|---|---|---|
+| [1k_subspace_misalign.py](1k_subspace_misalign.py) | 粗空间错位角与捕获秩 | $M=p_2=16384$，$\lambda/h=0.005$（另 0.015），$\theta\in\{0,5,10,15,25,45,90\}^\circ$，$r_c\in\{0,2,4,6,7,8\}$；`--check-only` 做解析 DFT 与 svds 谱核验 |
+| [1k_coupling_regime.py](1k_coupling_regime.py) | 重叠度×正则相图 | $M=p_2\in\{8192,32768\}$，$\gamma\in[0,0.96]$，$\lambda/h\in[0.005,0.5]$，粗基 $\mathbf1_M\otimes I_6$ |
+| [1k_public_flights.py](1k_public_flights.py) | 航班公开集与右端激发 | `data/flights.csv`，去均值/未去均值，$\lambda\in\{1,10,100\}$，$P\in\{1,2,4\}$ |
+| [2g_stiffness_cache.py](2g_stiffness_cache.py) | 旋转曲率与缓存盈亏 | $N=48000,p=80,m=8$，$\kappa_X\in\{1,4,16,64,256\}\times\rho\in\{0.5,2,10,50\}$，$\sigma=0.5$ |
+| [2g_tol_and_multiplicity.py](2g_tol_and_multiplicity.py) | 容差扫描与约束重数 | $\varepsilon\in[10^{-5},5\times10^{-2}]$；$m\in\{4,16,64,128\}$，重数实验内层上限 2000 |
+| [2g_public_superconduct.py](2g_public_superconduct.py) | 超导公开集分层风险 | `data/superconduct.csv`，八分位 $m=8$ 层，$\sigma\in\{0.5,0.2\}$，$\rho\in\{2,10\}$，$P\in\{1,2,4\}$ |
+
+稠密实验用强度型正则 $\sigma=\lambda/N=0.5$；常数 $\lambda=10$ 的失败预实验归档于 [results/systematic/weakreg_lam10/](results/systematic/weakreg_lam10/)。公开数据集（nycflights13 航班、Superconduct 超导）的下载、转换与 SHA-256 见 [数据/公开数据集说明](../数据/公开数据集.md)。
+
+```bash
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+mpiexec -bind-to core -n 4 python 1k_subspace_misalign.py --output results/1k_misalign_p4.jsonl
+mpiexec -bind-to core -n 4 python 1k_coupling_regime.py --output results/1k_regime_p4.jsonl
+for p in 1 2 4; do
+  mpiexec -bind-to core -n "$p" python 1k_public_flights.py \
+    --output results/1k_flights_p$p.jsonl --trace-output results/1k_flights_trace_p$p.jsonl
+done
+mpiexec -bind-to core -n 4 python 2g_stiffness_cache.py --output results/2g_stiffness_p4.jsonl
+mpiexec -bind-to core -n 4 python 2g_tol_and_multiplicity.py \
+  --output-tol results/2g_tolerance_p4.jsonl --output-mult results/2g_multiplicity_p4.jsonl
+for p in 1 2 4; do
+  mpiexec -bind-to core -n "$p" python 2g_public_superconduct.py \
+    --output results/2g_superconduct_p$p.jsonl --trace-output results/2g_superconduct_trace_p$p.jsonl
+done
 ```
 
 ## 时间与误差怎么看
@@ -20,7 +54,7 @@ python check_records.py
 - `median_s` 取达标运行的耗时中位数，单位为秒。比对报告中的毫秒数需乘以 1,000。报告的百分比由未四舍五入的时间计算。32M 各配置仅运行一次。
 - `score` 取目标误差上界、归一化驻点误差平方及各项约束残差的最大值。预算内首次不超过 0.00001 记为 `solved`。其他状态保留实际停止时的统计。
 - `mv` 是稀疏矩阵前向与转置乘法次数，`work` 另含建表等准备操作。每个进程的全局归约次数和逻辑输入字节分别为 `calls` 和 `bytes`。计时含准备、求解、通信和验收，不计公共数据加载和写日志。
-- 主图由 [绘图.py](../LaTeX/绘图.py) 读取 1M 的 `million-p1/p2/p4.jsonl`，取四进程三次实验中总用时居中的那次画轨迹。重绘使用 Windows、微软雅黑与 ReportLab。[补充图](results/plots/) 由 [figures.py](figures.py) 取第一次运行的轨迹。
+- 报告主图由绘图脚本读取 `million-p1/p2/p4.jsonl` 与系统批轨迹日志，取四进程重复中总用时居中的那次画轨迹，ReportLab 纯矢量输出。[补充图](results/plots/) 由 [figures.py](figures.py) 取第一次运行的轨迹。
 - [validation](validation/) 中的 `ml-*.jsonl` 记录输入统计，`reference`、`real-reference`、`verify` 记录独立核验，`first`、`fast` 是预试，`eta`、`rho` 是短时参数对照。它们不进入主表。
 
 ## 数据来源

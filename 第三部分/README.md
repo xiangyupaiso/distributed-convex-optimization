@@ -1,8 +1,8 @@
-# 3g · 评分份额变化下的鲁棒优化
+# 3g · 分布式鲁棒凸优化分解
 
-若评分数量少的用户开始贡献更多评分，算法怎样控制最坏误差？实验固定 MovieLens 1M 的 800,164 条训练观测，允许组间转移一部分评分权重。比较相同优化目标的三种解法，并检验把历轮模型按权重合并能否提早达标。
+单阶段总变差多面体鲁棒优化：环境权重在名义分布 $p_0$ 的 $L_1$ 球 $\mathcal U=\{w\in\Delta_m:\|w-p_0\|_1\le2\delta\}$ 内对抗偏移，比较三种不确定集处理机制（C0 极点枚举、C1 按需切平面、C2 紧凑对偶）与历史凸组合恢复。实验分两层：系统边界批（普适算例 + 加州房价公开集）与 MovieLens 1M 大规模批。
 
-先看 [三联图](3g.pdf)、[工作簿](3g.xlsx) 和 [配置汇总](summary.csv)。[3g.py](3g.py) 为正式版本，调用上级 [实验目录](../实验/) 的加权回归。所有方法从零模型和原始份额起步。
+先看 [大规模批三联图](3g.pdf)、[工作簿](3g.xlsx)、[配置汇总](summary.csv) 与 [系统边界批日志](results/systematic/)。[3g.py](3g.py) 为大规模正式版本，[robust_general.py](robust_general.py) 为系统批通用实现，均调用上级 [实验目录](../实验/) 的加权回归。所有方法从零模型和原始份额起步。
 
 | 方法 | 每一轮的区别 |
 |---|---|
@@ -12,9 +12,39 @@
 | C2cold | 其余同 C2。每次加权回归都从零偏置开始，检验沿用上一轮偏置的作用 |
 | C2single | 其余同 C2。只从单个模型中选最好的，关闭凸组合 |
 
-[方案](方案.md) 给出目标、收敛判据和参考来源。四组按训练评分次数 50、150、500 分界，12 组按 20、35、50、75、100、150、200、300、400、500、750 分界，恰好在分界点的归入后一组。分组均按完整用户划分，份额按评分条数计算。
+## 1　系统边界批（解耦版报告主体）
 
-## 证据位置
+三个新脚本各配同名 Excel 工作簿（性能汇总 / 运行末行 / 检查点）。正式运行前通过 $T_1\sim T_{10}$ 十项数学自检（$\delta=0$ 退化、主问题对偶证书 $M_k^+-M_k^-\le10^{-7}$、凸组合改善界、多进程一致性、地理分区非空等）：`3g_vertex_phase.py --mode check` 执行 T1–T7、T9，房价脚本另含 T10 分区校验，每次正式运行前自动重跑。
+
+| 脚本 | 实验内容 | 关键设定 | 工作簿 |
+|---|---|---|---|
+| [3g_vertex_phase.py](3g_vertex_phase.py) | 极点组合相变与阿姆达尔强扩展（表 3.1） | `--mode phase`：$m=12$ 整数/半整数微扰 + $m\in\{6,8,12,14,16\}$ 配对；`--mode scaling`：固定轮数 $m\in\{4,12,16\}$，$P\in\{1,2,4\}$；C0 超 5 万极点熔断 | [3g_vertex_phase.xlsx](3g_vertex_phase.xlsx) |
+| [3g_c1_vs_c2_and_kink.py](3g_c1_vs_c2_and_kink.py) | C1×C2 二维胜负反转与非光滑折点恢复（表 3.2） | $m\in\{16,64,200,500\}\times$ 四类接收×供给结构（$p=36,\delta=0.25$，$N=m\times300$（$m\le64$）或 $m\times120$）；解析折点算例 $\delta_{\mathrm{crit}}=0.12$；12 组异质 $\delta\in\{0.08,0.25\}$ | [3g_c1_vs_c2_and_kink.xlsx](3g_c1_vs_c2_and_kink.xlsx) |
+| [3g_public_housing.py](3g_public_housing.py) | 加州房价公开集 16 地理区（表 3.3） | `data/california_housing.csv`，原始经纬度四分位带 16 区，$\delta\in\{0.10,0.25\}$，$P\in\{1,2,4\}$，4 次重复 | [3g_public_housing.xlsx](3g_public_housing.xlsx) |
+
+公开集 `CaliforniaHousing`（美国人口普查加州街区房价，20,640×8，OpenML）下载地址与 SHA-256 见 [数据/公开数据集说明](../数据/公开数据集.md)。系统批 3g 合计 514 次运行记录：达标 228 次，C0 极点熔断 33 次、超时 3 次，C2-single 等外层预算耗尽 144 次，固定轮数强扩展 72 次，解析/枚举记录 34 条（无达标判定）。
+
+```bash
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+PY=/workspace/convex-course-20261223/.venv/bin/python
+MPI=/workspace/convex-course-20261223/.venv/bin/mpiexec
+taskset -c 0,2,4,6 $MPI -bind-to core -n 4 $PY 3g_vertex_phase.py --mode phase --output results/3g_phase_p4.jsonl
+for p in 1 2 4; do
+  taskset -c 0,2,4,6 $MPI -bind-to core -n "$p" $PY 3g_vertex_phase.py --mode scaling --output results/3g_scaling_p$p.jsonl
+done
+taskset -c 0,2,4,6 $MPI -bind-to core -n 4 $PY 3g_c1_vs_c2_and_kink.py \
+  --output-c1c2 results/3g_c1_vs_c2_p4.jsonl --output-kink results/3g_kink_p4.jsonl
+for p in 1 2 4; do
+  taskset -c 0,2,4,6 $MPI -bind-to core -n "$p" $PY 3g_public_housing.py \
+    --output results/3g_housing_p$p.jsonl --trace-output results/3g_housing_trace_p$p.jsonl
+done
+```
+
+## 2　MovieLens 1M 大规模批
+
+固定 MovieLens 1M 的 800,164 条训练观测，允许组间转移一部分评分权重。[方案](方案.md) 给出目标、收敛判据和参考来源。四组按训练评分次数 50、150、500 分界，12 组按 20、35、50、75、100、150、200、300、400、500、750 分界，恰好在分界点的归入后一组。分组均按完整用户划分，份额按评分条数计算。
+
+### 证据位置
 
 | 材料 | 内容 |
 |---|---|
@@ -31,7 +61,7 @@
 - upper、lower 包含历次最好的可行上界和强凸下界，score 为差值除以 max(1, |upper|)。share 为原占比，weight 是当前拟合占比。mixed 表示本次用混合模型改进了上界，beta 对应零模型和此前各轮。master 是选点 LP 的值。合并触发用绝对差 10⁻⁵，验收用完整 score。每轮回归容差 10⁻⁹，最多 500 步，外层 80 轮或 60 秒。
 - 对称校验算例的四组目标分别为 0.5、2、4.5、8，原占比各 1/4。每名用户和每部电影的残差成对抵消，任意份额下零模型最优。转移 0.1 给损失最高的组，目标从 3.75 增至 4.50。
 
-## 复现
+### 复现
 
 无需原始评分即可执行 `python check_records.py`，只用 Python 标准库。核验内容包括份额可行性、下界、报告的误差、首次达标、混合系数和不同方法的目标区间交集。逐评分复算需下列原始数据步骤。
 
