@@ -1,14 +1,4 @@
-"""1k 公开基准实验三：美国民航局航班延误数据集 nycflights13 (CC0) 双块回归与进程强扩展性评测。
-
-严格遵循无未来泄漏的时间切分与特征规范：
-  - 按计划起飞时间戳 (year, month, day, sched_dep_time) 全局排序，以最接近前 80% 的完整自然日为训练边界；
-  - 剔除 arr_delay 或 tailnum 缺失记录；仅使用起飞前已知特征（截距、计划起飞时刻正余弦、标准化计划起飞小时、
-    标准化对数航程距离、出发机场指示项），绝不使用 dep_delay、arr_time、air_time 等事后变量；
-  - 局部块 u：出发机场 x 自然日 (M 个航班日局部块，按完整块均衡切分至 P=1,2,4 进程)；
-  - 全局耦合块 v：执飞飞机尾号 tailnum (p2 架飞机跨机场跨日期执飞形成天然稀疏耦合图)；
-  - 首选秩一全局截距粗基 (r_c = 1, A U_c = B 1 = 1_N)：A1 与 A2 均正式参评，采用数值稳定的 Sherman-Morrison
-    零额外通信更新；另附一般粗基 U_c = 1_M \otimes I_d (r_c = d) 作为粗空间维数消融对照。
-"""
+"""表 1.1、图 1.1：比较航班到达延误去均值前后的普通交替与截距联合校正。"""
 import argparse
 import csv
 import json
@@ -135,10 +125,9 @@ def measure_top_tau_sq(ds, la, lb):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--csv", default="data/flights.csv")
-    parser.add_argument("--output", default="results/1k_flights.jsonl")
-    parser.add_argument("--trace-output", default="")
+    parser.add_argument("--output", default=f"rerun/systematic/1k_flights_p{comm.size}.jsonl")
+    parser.add_argument("--trace-output", default="rerun/systematic/1k_flights_trace_p4.jsonl" if comm.size == 4 else None)
     parser.add_argument("--repeats", type=int, default=5)
-    parser.add_argument("--lambdas", type=float, nargs="+", default=[1.0, 10.0, 100.0])
     args = parser.parse_args()
 
     ds = load_nycflights13(args.csv) if comm.rank == 0 else None
@@ -153,70 +142,53 @@ def main():
     Uc_r1[0::d, 0] = 1.0
     G_r1 = np.ones((p2, 1), dtype=np.float64)
 
-    # 消融粗基 U_c = 1_M \otimes I_d (r_c = d = 5)
-    Uc_rd = np.tile(np.eye(d, dtype=np.float64), (M, 1))
-
     out_fp = trace_fp = None
     if comm.rank == 0:
         Path(args.output).parent.mkdir(parents=True, exist_ok=True)
-        out_fp = open(args.output, "w", encoding="utf-8")
+        out_fp = open(args.output, "x", encoding="utf-8")
         if args.trace_output:
-            trace_fp = open(args.trace_output, "w", encoding="utf-8")
+            Path(args.trace_output).parent.mkdir(parents=True, exist_ok=True)
+            trace_fp = open(args.trace_output, "x", encoding="utf-8")
 
-    # 同时测试去均值响应 y_centered 与原始响应 y_raw（检验去均值是否抑制全局平移慢模态激发）
-    target_modes = [("centered", ds["y_centered"]), ("raw", ds["y_raw"])]
+    lam = 10.0
+    tau_sq = measure_top_tau_sq(ds, lam, lam) if comm.rank == 0 else None
+    tau_sq = comm.bcast(tau_sq, root=0)
+    methods = ["A0", "A2"]
+    targets = [("centered", ds["y_centered"])]
+    if comm.size == 4:
+        targets.append(("raw", ds["y_raw"]))
+    for y_tag, y_vec in targets:
+        prob = TwoBlockProblem(ds["block_id"], ds["col_id"], ds["feat"], y_vec, p2, lam, lam, Uc_r1, G_r1)
+        run_solver(prob, "A2", max_iter=15, coarse_mode="intercept_sm")
 
-    for y_tag, y_vec in target_modes:
-        lam_list = args.lambdas if y_tag == "centered" else [10.0]
-        for lam in lam_list:
-            tau_sq = measure_top_tau_sq(ds, lam, lam) if comm.rank == 0 else None
-            tau_sq = comm.bcast(tau_sq, root=0)
-
-            prob_r1 = TwoBlockProblem(ds["block_id"], ds["col_id"], ds["feat"], y_vec, p2, lam, lam, Uc_r1, G_r1)
-            prob_rd = TwoBlockProblem(ds["block_id"], ds["col_id"], ds["feat"], y_vec, p2, lam, lam, Uc_rd, None)
-
-            # 预热
-            run_solver(prob_r1, "A2", max_iter=15, coarse_mode="intercept_sm")
-
-            method_specs = [
-                ("A0", prob_r1, "intercept_sm"),
-                ("A1", prob_r1, "intercept_sm"),
-                ("A2", prob_r1, "intercept_sm"),
-                ("A2_rd", prob_rd, "general"),
-                ("A3", prob_r1, "intercept_sm"),
-                ("A3+SC", prob_r1, "intercept_sm"),
-            ]
-
-            for rep in range(1, args.repeats + 1):
-                rot = method_specs[(rep - 1) % len(method_specs) :] + method_specs[: (rep - 1) % len(method_specs)]
-                for label, p_obj, c_mode in rot:
-                    base_m = "A2" if label == "A2_rd" else label
-                    trace, end_row = run_solver(p_obj, base_m, tol=1e-5, max_iter=1000, budget=60.0, coarse_mode=c_mode)
-                    end_row["method"] = label
-                    rec = dict(
-                        experiment="1k_public_flights",
-                        dataset=f"nycflights13_{y_tag}",
-                        M=M,
-                        p2=p2,
-                        d=d,
-                        N=int(p_obj.N),
-                        la=lam,
-                        lb=lam,
-                        rc=d if label == "A2_rd" else (1 if label in ("A1", "A2", "A3+SC") else 0),
-                        tau1_sq=tau_sq[0],
-                        tau2_sq=tau_sq[1],
-                        rep=rep,
-                        **end_row,
-                    )
-                    if comm.rank == 0:
-                        print(json.dumps(rec, allow_nan=False), file=out_fp, flush=True)
-                        if trace_fp and y_tag == "centered" and lam == 10.0:
-                            for trow in trace:
-                                trow_out = dict(trow, method=label, rep=rep, la=lam, dataset=f"nycflights13_{y_tag}")
-                                print(json.dumps(trow_out, allow_nan=False), file=trace_fp)
-                            trace_fp.flush()
-            if comm.rank == 0:
-                print(f"[flights] p={comm.size} target={y_tag} lam={lam} tau1^2={tau_sq[0]:.4f} done", flush=True)
+        for rep in range(1, args.repeats + 1):
+            offset = (rep - 1) % len(methods)
+            for method in methods[offset:] + methods[:offset]:
+                trace, end_row = run_solver(prob, method, tol=1e-5, max_iter=1000, budget=60.0, coarse_mode="intercept_sm")
+                rec = dict(
+                    experiment="1k_public_flights",
+                    dataset=f"nycflights13_{y_tag}",
+                    M=M,
+                    p2=p2,
+                    d=d,
+                    N=int(prob.N),
+                    la=lam,
+                    lb=lam,
+                    rc=1 if method == "A2" else 0,
+                    tau1_sq=tau_sq[0],
+                    tau2_sq=tau_sq[1],
+                    rep=rep,
+                    **end_row,
+                )
+                if comm.rank == 0:
+                    print(json.dumps(rec, allow_nan=False), file=out_fp, flush=True)
+                    if trace_fp and y_tag == "centered":
+                        for trow in trace:
+                            trow_out = dict(trow, rep=rep, la=lam, dataset=rec["dataset"])
+                            print(json.dumps(trow_out, allow_nan=False), file=trace_fp)
+                        trace_fp.flush()
+        if comm.rank == 0:
+            print(f"[flights] p={comm.size} target={y_tag} lam={lam} tau1^2={tau_sq[0]:.4f} done", flush=True)
 
     if out_fp:
         out_fp.close()

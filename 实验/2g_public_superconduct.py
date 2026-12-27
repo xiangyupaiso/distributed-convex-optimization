@@ -1,13 +1,4 @@
-"""2g 公开基准实验三：超导材料临界温度数据集 Superconduct (21,263 x 81) 材料属性分层最坏组风险 QCQP。
-
-严格执行预先冻结的数据清洗、分组与评测协议：
-  - 数据源：UCI / OpenML Superconduct 物理描述符表（21,263 种超导材料，81 个原始连续物理特征，目标 critical_temp）；
-  - 分组协议（严禁使用目标变量分组）：取标准化前的原始物理属性 `wtd_mean_atomic_mass` 按全局八分位数划分为
-    m = 8 个材料属性分层约束组，相同属性值归入同一侧不拆分，记录文件 SHA-256、分位边界与每组样本数；
-  - 标准化：81 个数值特征逐列中心化并按标准差归一化（不额外拼截距），目标全局中心化并按标准差归一化；
-  - 参数与规模扩展：alpha = 0.5, lambda = 10.0, rho = 10.0, tol = 1e-5，在 P in {1, 2, 4} 绑定独立物理核评测
-    B0, B0cache, B1, B2, B2reuse, B3-adaptive（4 次循环轮换重复），输出完整强扩展与收敛轨迹。
-"""
+"""表 2.1、图 2.1：按加权平均原子质量划分八组，比较三种更新方式。"""
 import argparse
 import csv
 import hashlib
@@ -77,8 +68,8 @@ def load_superconduct(csv_path):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--csv", default="data/superconduct.csv")
-    parser.add_argument("--output", default="results/2g_superconduct.jsonl")
-    parser.add_argument("--trace-output", default="")
+    parser.add_argument("--output", default=f"rerun/systematic/2g_superconduct_p{comm.size}.jsonl")
+    parser.add_argument("--trace-output", default="rerun/systematic/2g_superconduct_trace_p4.jsonl" if comm.size == 4 else None)
     parser.add_argument("--repeats", type=int, default=4)
     args = parser.parse_args()
 
@@ -90,46 +81,41 @@ def main():
     out_fp = trace_fp = None
     if comm.rank == 0:
         Path(args.output).parent.mkdir(parents=True, exist_ok=True)
-        out_fp = open(args.output, "w", encoding="utf-8")
+        out_fp = open(args.output, "x", encoding="utf-8")
         if args.trace_output:
-            trace_fp = open(args.trace_output, "w", encoding="utf-8")
+            Path(args.trace_output).parent.mkdir(parents=True, exist_ok=True)
+            trace_fp = open(args.trace_output, "x", encoding="utf-8")
 
-    # 主设定 sigma_reg = lam / N = 0.5, rho = 2.0（P=1,2,4 强扩展）；P=4 增设弱正则 sigma_reg = 0.2 与高罚参数 rho = 10.0 敏感性对照
-    configs = [(0.5, 2.0)]
-    if comm.size == 4:
-        configs.extend([(0.2, 2.0), (0.5, 10.0)])
-
-    methods = ["B0", "B0cache", "B1", "B2", "B2reuse", "B3-adaptive"]
-    for sigma_reg, rho_val in configs:
-        prob = DistributedQCQP(X, y, group, lam=sigma_reg * meta["N"], alpha=0.5)
-        tr_w, _ = solve_qcqp(prob, "B2", tol=1e-2, rho=rho_val, outer_limit=3, inner_limit=2000)
-        init_ell_max = float(tr_w[0]["ell_max"])
-        for rep in range(1, args.repeats + 1):
-            rot = methods[(rep - 1) % len(methods) :] + methods[: (rep - 1) % len(methods)]
-            for m_name in rot:
-                inn_cap = 500 if m_name.startswith("B3") else 2000
-                trace, end_row = solve_qcqp(prob, m_name, tol=1e-5, rho=rho_val, outer_limit=200, inner_limit=inn_cap, budget=60.0)
-                rec = dict(
-                    experiment="2g_public_superconduct",
-                    dataset="Superconduct",
-                    N=meta["N"],
-                    dim_p=meta["p"],
-                    m_groups=meta["m_groups"],
-                    sigma_reg=sigma_reg,
-                    init_ell_max=init_ell_max,
-                    sha256=meta["sha256"],
-                    rep=rep,
-                    **end_row,
-                )
-                if comm.rank == 0:
-                    print(json.dumps(rec, allow_nan=False), file=out_fp, flush=True)
-                    if trace_fp and sigma_reg == 0.5 and rho_val == 2.0:
-                        for trow in trace:
-                            print(
-                                json.dumps(dict(trow, rep=rep, sigma_reg=sigma_reg, dataset="Superconduct"), allow_nan=False),
-                                file=trace_fp,
-                            )
-                        trace_fp.flush()
+    sigma_reg, rho_val = 0.5, 2.0
+    methods = ["B0", "B1", "B2"]
+    prob = DistributedQCQP(X, y, group, lam=sigma_reg * meta["N"], alpha=0.5)
+    tr_w, _ = solve_qcqp(prob, "B2", tol=1e-2, rho=rho_val, outer_limit=3, inner_limit=2000)
+    init_ell_max = float(tr_w[0]["ell_max"])
+    for rep in range(1, args.repeats + 1):
+        rot = methods[(rep - 1) % len(methods) :] + methods[: (rep - 1) % len(methods)]
+        for m_name in rot:
+            trace, end_row = solve_qcqp(prob, m_name, tol=1e-5, rho=rho_val, outer_limit=200, inner_limit=2000, budget=60.0)
+            rec = dict(
+                experiment="2g_public_superconduct",
+                dataset="Superconduct",
+                N=meta["N"],
+                dim_p=meta["p"],
+                m_groups=meta["m_groups"],
+                sigma_reg=sigma_reg,
+                init_ell_max=init_ell_max,
+                sha256=meta["sha256"],
+                rep=rep,
+                **end_row,
+            )
+            if comm.rank == 0:
+                print(json.dumps(rec, allow_nan=False), file=out_fp, flush=True)
+                if trace_fp:
+                    for trow in trace:
+                        print(
+                            json.dumps(dict(trow, rep=rep, sigma_reg=sigma_reg, dataset="Superconduct"), allow_nan=False),
+                            file=trace_fp,
+                        )
+                    trace_fp.flush()
 
     if out_fp:
         out_fp.close()

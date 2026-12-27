@@ -27,15 +27,13 @@ if __name__ == "__main__":
           "CUDA",cp.cuda.runtime.runtimeGetVersion(),flush=True)
     targets = sys.argv[1:] or ["ml-1m", "ml-32m"]
     assert all(x in ("ml-1m","ml-32m") for x in targets)
-    batch("a-pos-64-0.1",["A2","A3"],60,1)
-    batch("b-64-4",["B0","B1","B2","B3"],60,1)
+    Path("rerun").mkdir(exist_ok=True)
+    methods = ["B0", "B1", "B2"]
+    batch("b-64-4", methods, 60, 1)
     print("Warmup complete", flush=True)
     for name in targets:
-        methods = ["A0","A1","A2","A3","B0","B0cache","B1","B2"]
         small = name == "ml-1m"
-        if small:
-            methods.append("B3")
         batch(name, methods, 180 if small else 900, 3 if small else 1,
-              Path("results") / f"{name}-gpu.jsonl")
+              Path("rerun") / f"{name}-gpu.jsonl")
         print("CuPy pool reserved bytes after",name,cp.get_default_memory_pool().total_bytes(),flush=True)
         cp.get_default_memory_pool().free_all_blocks()

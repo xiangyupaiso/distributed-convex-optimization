@@ -1,14 +1,9 @@
-"""从 ml-1m 已锁定的训练分片构造正则和分组敏感性实验，不读取测试段。"""
+"""2G 按电影分组。只使用 ml-1m 训练分片。"""
 import json
 import numpy as np
 
 with np.load("data/ml-1m.npz") as raw:
     data = dict(raw)
-
-for lam in [1., 100.]:
-    name = f"ml-1m-reg{int(lam)}"
-    np.savez("data/"+name+".npz", **data, la=lam, lb=lam)
-    print(json.dumps(dict(dataset=name, N=len(data["u"]), la=lam, lb=lam)))
 
 # 按训练电影度数分组，同一用户可以向多组贡献评分。
 degrees = np.bincount(data["i"])

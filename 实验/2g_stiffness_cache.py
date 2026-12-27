@@ -1,13 +1,4 @@
-"""2g 边界实验一：预条件后曲率病态度与罚参数对线搜索回溯频次及方向多项式缓存盈亏边界的影响。
-
-遵循审稿核准的构造协议：
-  - X = U Sigma V^T，其中 V 为固定稠密正交旋转矩阵（防止对角预条件器直接抹平列尺度病态性），
-    统一归一化 tr(X^T X) / (N p) = 1，同时记录对角预条件后的真实特征条件数 kappa_precond；
-  - m = 8 条凸二次约束，前两组 (K = 2) 具有非共线异质最优斜率，从而激活非零支撑集罚曲率
-    rho * G_A (I - 1 1^T / |A|) G_A^T；
-  - 扫描特征谱条件数 kappa_X in {1, 4, 16, 64, 256} x 罚参数 rho in {2, 10, 50}，
-    精确量化 B1（直接回溯）、B2（方向多项式缓存）与 B2reuse（缓存+仿射残差递推）及 B0 的真实盈亏边界。
-"""
+"""表 2.4：固定特征协方差的设定条件数为 1，比较三个罚参数下直接回溯和缓存的开销。"""
 import argparse
 import json
 from pathlib import Path
@@ -61,7 +52,7 @@ def make_stiffness_dataset(N=48000, p=80, m=8, kappa_x=16.0, seed=20261225):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--output", default="results/2g_stiffness_p4.jsonl")
+    parser.add_argument("--output", default=f"rerun/systematic/2g_stiffness_p{comm.size}.jsonl")
     parser.add_argument("--N", type=int, default=48000)
     parser.add_argument("--p", type=int, default=80)
     parser.add_argument("--repeats", type=int, default=4)
@@ -70,46 +61,41 @@ def main():
     out_fp = None
     if comm.rank == 0:
         Path(args.output).parent.mkdir(parents=True, exist_ok=True)
-        out_fp = open(args.output, "w", encoding="utf-8")
+        out_fp = open(args.output, "x", encoding="utf-8")
 
-    # 网格：5 档特征谱条件数 x 4 档罚参数 rho（含低回溯 rho=0.5 边界）
-    sigma_reg = 0.5
-    kappas = [1.0, 4.0, 16.0, 64.0, 256.0]
-    rhos = [0.5, 2.0, 10.0, 50.0]
+    sigma_reg, kx = 0.5, 1.0
+    methods = ["B1", "B2"]
+    data_pack = make_stiffness_dataset(N=args.N, p=args.p, m=8, kappa_x=kx) if comm.rank == 0 else None
+    X, y, group, kappa_pre = comm.bcast(data_pack, root=0)
+    prob = DistributedQCQP(X, y, group, lam=sigma_reg * args.N, alpha=0.5)
 
-    for kx in kappas:
-        data_pack = make_stiffness_dataset(N=args.N, p=args.p, m=8, kappa_x=kx) if comm.rank == 0 else None
-        X, y, group, kappa_pre = comm.bcast(data_pack, root=0)
-        prob = DistributedQCQP(X, y, group, lam=sigma_reg * args.N, alpha=0.5)
+    # 预热一次不记入结果
+    tr_w, _ = solve_qcqp(prob, "B2", tol=1e-2, rho=2.0, outer_limit=3, inner_limit=2000)
+    init_ell_max = float(tr_w[0]["ell_max"])
 
-        # 预热一次不记入结果
-        tr_w, _ = solve_qcqp(prob, "B2", tol=1e-2, rho=2.0, outer_limit=3, inner_limit=2000)
-        init_ell_max = float(tr_w[0]["ell_max"])
-
-        for rho in rhos:
-            methods = ["B0", "B1", "B2", "B2reuse"] if rho == 10.0 else ["B1", "B2", "B2reuse"]
-            for rep in range(1, args.repeats + 1):
-                rot = methods[(rep - 1) % len(methods) :] + methods[: (rep - 1) % len(methods)]
-                for m_name in rot:
-                    _, end_row = solve_qcqp(prob, m_name, tol=1e-5, rho=rho, outer_limit=200, inner_limit=2000, budget=90.0)
-                    mean_bt = end_row["backtracks"] / max(1, end_row["inner_steps"])
-                    rec = dict(
-                        experiment="2g_stiffness_cache",
-                        N=args.N,
-                        dim_p=args.p,
-                        m_groups=8,
-                        sigma_reg=sigma_reg,
-                        init_ell_max=init_ell_max,
-                        kappa_x=kx,
-                        kappa_precond=kappa_pre,
-                        mean_backtracks_per_step=mean_bt,
-                        rep=rep,
-                        **end_row,
-                    )
-                    if comm.rank == 0:
-                        print(json.dumps(rec, allow_nan=False), file=out_fp, flush=True)
-            if comm.rank == 0:
-                print(f"[2g-stiffness] kappa_x={kx} (precond={kappa_pre:.2f}) rho={rho} done", flush=True)
+    for rho in (0.5, 2.0, 50.0):
+        for rep in range(1, args.repeats + 1):
+            rot = methods[(rep - 1) % len(methods) :] + methods[: (rep - 1) % len(methods)]
+            for m_name in rot:
+                _, end_row = solve_qcqp(prob, m_name, tol=1e-5, rho=rho, outer_limit=200, inner_limit=2000, budget=90.0)
+                mean_bt = end_row["backtracks"] / max(1, end_row["inner_steps"])
+                rec = dict(
+                    experiment="2g_stiffness_cache",
+                    N=args.N,
+                    dim_p=args.p,
+                    m_groups=8,
+                    sigma_reg=sigma_reg,
+                    init_ell_max=init_ell_max,
+                    kappa_x=kx,
+                    kappa_precond=kappa_pre,
+                    mean_backtracks_per_step=mean_bt,
+                    rep=rep,
+                    **end_row,
+                )
+                if comm.rank == 0:
+                    print(json.dumps(rec, allow_nan=False), file=out_fp, flush=True)
+        if comm.rank == 0:
+            print(f"[2g-stiffness] kappa_x={kx} (precond={kappa_pre:.2f}) rho={rho} done", flush=True)
 
     if out_fp:
         out_fp.close()

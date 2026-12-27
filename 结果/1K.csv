@@ -1,0 +1,24 @@
+位置,数据与条件,方法,进程数,重复次数,状态,达标用时(ms),迭代次数,矩阵向量乘,通信次数,通信量(字节),迭代用时(ms),校正预处理(ms),仓库内日志
+表1.1,纽约航班 · 原始值,A0 普通交替,4,5,达标,41.108656,16,35,50,600536,8.355365,,实验/results/systematic/1k_flights_p4.jsonl
+表1.1,纽约航班 · 原始值,A2 联合校正,4,5,达标,37.500829,8,19,26,347672,4.473622,0.028093,实验/results/systematic/1k_flights_p4.jsonl
+表1.1,纽约航班 · 去均值,A0 普通交替,4,5,达标,38.824505,8,19,26,347672,4.630418,,实验/results/systematic/1k_flights_p4.jsonl
+表1.1,纽约航班 · 去均值,A2 联合校正,4,5,达标,38.192837,8,19,26,347672,4.617763,0.029645,实验/results/systematic/1k_flights_p4.jsonl
+表1.1,纽约航班 · 去均值,A0 普通交替,2,5,达标,70.459645,8,19,26,347672,7.561402,,实验/results/systematic/1k_flights_p2.jsonl
+表1.1,纽约航班 · 去均值,A2 联合校正,2,5,达标,75.202632,8,19,26,347672,7.772669,0.03189,实验/results/systematic/1k_flights_p2.jsonl
+表1.1,纽约航班 · 去均值,A0 普通交替,1,5,达标,141.260749,8,19,0,0,13.722619,,实验/results/systematic/1k_flights_p1.jsonl
+表1.1,纽约航班 · 去均值,A2 联合校正,1,5,达标,144.890392,8,19,0,0,14.17597,0.03736,实验/results/systematic/1k_flights_p1.jsonl
+表1.2,MovieLens 100K,A0 普通交替,4,3,达标,15.284617,19,43,70,297768,,,实验/results/small-p4.jsonl
+表1.2,MovieLens 100K,A2 联合校正,4,3,达标,10.347977,5,15,28,116552,,,实验/results/small-p4.jsonl
+表1.2,MovieLens 1M,A0 普通交替,4,3,达标,124.514315,36,77,121,1172536,,,实验/results/million-p4.jsonl
+表1.2,MovieLens 1M,A2 联合校正,4,3,达标,83.739563,7,19,34,322488,,,实验/results/million-p4.jsonl
+表1.2,MovieLens 1M,A0 普通交替,2,3,达标,244.54229,36,77,121,1172536,,,实验/results/million-p2.jsonl
+表1.2,MovieLens 1M,A2 联合校正,2,3,达标,152.610745,7,19,34,322488,,,实验/results/million-p2.jsonl
+表1.2,MovieLens 1M,A0 普通交替,1,3,达标,525.855649,36,77,0,0,,,实验/results/million-p1.jsonl
+表1.2,MovieLens 1M,A2 联合校正,1,3,达标,300.121762,7,19,0,0,,,实验/results/million-p1.jsonl
+表1.2,MovieLens 32M,A0 普通交替,4,1,达标,8081.673484,69,143,220,29771792,,,实验/results/ml-32m-cpu.jsonl
+表1.2,MovieLens 32M,A2 联合校正,4,1,达标,3403.387502,9,23,40,5301872,,,实验/results/ml-32m-cpu.jsonl
+外部对照,MovieLens 1M,A3 PCG（外部对照）,4,3,达标,83.665574,9,23,40,381112,,,实验/results/million-p4.jsonl
+补充实验,合成数据 · λ=0.08,A0 普通交替,4,4,达标,85.182236,124.0,251.0,374.0,8325088.0,63.945852,,实验/results/systematic/1k_regime_p4.jsonl
+补充实验,合成数据 · λ=0.08,A2 联合校正,4,4,达标,31.561096,12.0,28.0,39.0,1376768.0,6.835807,2.99913,实验/results/systematic/1k_regime_p4.jsonl
+补充实验,合成数据 · λ=8,A0 普通交替,4,4,达标,23.851237,6.0,15.0,20.0,589952.0,2.974648,,实验/results/systematic/1k_regime_p4.jsonl
+补充实验,合成数据 · λ=8,A2 联合校正,4,4,达标,27.733632,4.0,12.0,15.0,852352.0,2.372063,3.223145,实验/results/systematic/1k_regime_p4.jsonl

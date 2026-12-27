@@ -58,7 +58,7 @@ def execute(p, method, args, dataset, rep, out):
         stop = log(p.zero,p.loss(p.zero).max(),.5*p.share,0,0,0)
     if stop:
         return
-    if method.startswith("A") or method == "B3":
+    if method.startswith("A"):
         ridge.solve(p,method,log,args.eta)
     else:
         p.diagonal()
@@ -72,7 +72,7 @@ def main(methods=None):
     parser.add_argument("--datasets", nargs="+", required=True)
     if methods is None:
         parser.add_argument("--methods", nargs="+", required=True,
-                            choices="A0 A1 A2 A3 B0 B0cache B1 B2 B3".split())
+                            choices=("A0", "A2", "A3", "B0", "B1", "B2"))
     else:
         parser.set_defaults(methods=methods)
     parser.add_argument("--device", choices=("cpu","gpu"), default="cpu")

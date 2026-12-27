@@ -1,11 +1,4 @@
-"""1k 边界实验二：矩阵重叠度 gamma 与相对正则强度 lambda/h 二维算法适用相图。
-
-真正改变两块交叉算子 C = A^T B 的奇异谱（而非仅改变右端项 y）：
-  - 保持 M = p2（主实验 8192，规模复核 32768），每块 h = 16 条观测，列平均度数恒为 16；
-  - 局部观测特征 g_{bi} = sqrt(gamma) g_i^{coarse} + sqrt(1 - gamma) xi_{bi}（i 为全局列编号）；
-  - 可部署结构化粗基 U_c = 1_M \otimes I_d（d = 6），完整计入分布式粗空间构造与 Cholesky 分解开销；
-  - 每个相图格实测 K = D^{-1/2} C E^{-1/2} 的前 r_c+2 个奇异值 tau_1^2、tau_{r_c+1}^2 与分离比 tau_1 / tau_{r_c+1}。
-"""
+"""1K 合成数据：固定共享特征占比 0.96，比较两种正则强度下的普通交替和联合校正。"""
 import argparse
 import json
 from pathlib import Path
@@ -102,74 +95,66 @@ def measure_spectrum_rank0(block_id, col_id, feat, p2, la, lb, d):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--output", default="results/1k_regime.jsonl")
+    parser.add_argument("--output", default=f"rerun/systematic/1k_regime_p{comm.size}.jsonl")
     parser.add_argument("--repeats", type=int, default=4)
     args = parser.parse_args()
 
     out_fp = None
     if comm.rank == 0:
         Path(args.output).parent.mkdir(parents=True, exist_ok=True)
-        out_fp = open(args.output, "w", encoding="utf-8")
+        out_fp = open(args.output, "x", encoding="utf-8")
 
-    d = 6
-    # 主实验 M = p2 = 8192 全网格 + 扩展规模 M = p2 = 32768 代表性切片
-    schedules = [
-        (8192, (0.0, 0.3, 0.6, 0.85, 0.96), (0.005, 0.02, 0.1, 0.5)),
-        (32768, (0.0, 0.6, 0.96), (0.005, 0.1)),
-    ]
+    M, d, gamma = 8192, 6, 0.96
+    base = generate_regime_grid_base(M=M, d=d)
+    Uc = np.tile(np.eye(d, dtype=np.float64), (M, 1))  # U_c = 1_M \otimes I_d
 
-    for M, gammas, lam_ratios in schedules:
-        base = generate_regime_grid_base(M=M, d=d)
-        Uc = np.tile(np.eye(d, dtype=np.float64), (M, 1))  # U_c = 1_M \otimes I_d
+    # 预热一次
+    feat_w = base["G_coarse"][base["col_id"]]
+    y_w = feat_w @ base["u_true_shared"] + base["v_true"][base["col_id"]]
+    pw = TwoBlockProblem(base["block_id"], base["col_id"], feat_w, y_w, M, 1.6, 1.6, Uc)
+    run_solver(pw, "A2", max_iter=15)
 
-        # 预热一次
-        feat_w = base["G_coarse"][base["col_id"]]
-        y_w = feat_w @ base["u_true_shared"] + base["v_true"][base["col_id"]]
-        pw = TwoBlockProblem(base["block_id"], base["col_id"], feat_w, y_w, M, 1.6, 1.6, Uc)
-        run_solver(pw, "A2", max_iter=15)
+    feat = np.sqrt(gamma) * base["G_coarse"][base["col_id"]] + np.sqrt(1.0 - gamma) * base["Xi"]
+    y = feat @ base["u_true_shared"] + base["v_true"][base["col_id"]] + base["noise"]
 
-        for gamma in gammas:
-            feat = np.sqrt(gamma) * base["G_coarse"][base["col_id"]] + np.sqrt(1.0 - gamma) * base["Xi"]
-            y = feat @ base["u_true_shared"] + base["v_true"][base["col_id"]] + base["noise"]
+    for lam_ratio in (0.005, 0.5):
+        la = lb = base["h"] * float(lam_ratio)
+        spec = None
+        if comm.rank == 0:
+            spec = measure_spectrum_rank0(base["block_id"], base["col_id"], feat, M, la, lb, d)
+        spec = comm.bcast(spec, root=0)
 
-            for lam_ratio in lam_ratios:
-                la = lb = base["h"] * float(lam_ratio)
-                spec = None
+        prob = TwoBlockProblem(base["block_id"], base["col_id"], feat, y, M, la, lb, Uc)
+        methods = ["A0", "A2"]
+        for rep in range(1, args.repeats + 1):
+            rot_methods = methods[(rep - 1) % len(methods) :] + methods[: (rep - 1) % len(methods)]
+            for m_name in rot_methods:
+                _, end_row = run_solver(prob, m_name, tol=1e-5, max_iter=1000, budget=90.0)
+                rec = dict(
+                    experiment="1k_coupling_regime",
+                    M=M,
+                    p1=M * d,
+                    p2=M,
+                    N=int(prob.N),
+                    d=d,
+                    rc=d,
+                    gamma=gamma,
+                    lam_ratio=lam_ratio,
+                    la=la,
+                    lb=lb,
+                    oracle_coarse=False,
+                    rep=rep,
+                    **spec,
+                    **end_row,
+                )
                 if comm.rank == 0:
-                    spec = measure_spectrum_rank0(base["block_id"], base["col_id"], feat, M, la, lb, d)
-                spec = comm.bcast(spec, root=0)
-
-                prob = TwoBlockProblem(base["block_id"], base["col_id"], feat, y, M, la, lb, Uc)
-                methods = ["A0", "A2", "A3", "A3+SC"]
-                for rep in range(1, args.repeats + 1):
-                    rot_methods = methods[(rep - 1) % len(methods) :] + methods[: (rep - 1) % len(methods)]
-                    for m_name in rot_methods:
-                        _, end_row = run_solver(prob, m_name, tol=1e-5, max_iter=1000, budget=90.0)
-                        rec = dict(
-                            experiment="1k_coupling_regime",
-                            M=M,
-                            p1=M * d,
-                            p2=M,
-                            N=int(prob.N),
-                            d=d,
-                            rc=d,
-                            gamma=gamma,
-                            lam_ratio=lam_ratio,
-                            la=la,
-                            lb=lb,
-                            oracle_coarse=False,
-                            rep=rep,
-                            **spec,
-                            **end_row,
-                        )
-                        if comm.rank == 0:
-                            print(json.dumps(rec, allow_nan=False), file=out_fp, flush=True)
-                if comm.rank == 0:
-                    print(
-                        f"[regime] M={M} gamma={gamma} lam/h={lam_ratio} tau1^2={spec['tau1_sq']:.4f} "
-                        f"tau7^2={spec['tau_next_sq']:.4f} done",
-                        flush=True,
-                    )
+                    print(json.dumps(rec, allow_nan=False), file=out_fp, flush=True)
+        if comm.rank == 0:
+            print(
+                f"[regime] M={M} gamma={gamma} lam/h={lam_ratio} tau1^2={spec['tau1_sq']:.4f} "
+                f"tau7^2={spec['tau_next_sq']:.4f} done",
+                flush=True,
+            )
 
     if out_fp:
         out_fp.close()

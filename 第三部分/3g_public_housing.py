@@ -1,13 +1,4 @@
-"""3g 公开基准实验三：加州人口普查房价数据集 California Housing (20,640 x 8) 条件分位数地理区域鲁棒回归。
-
-严格执行审稿核准的地理分块与并行计时规范 (T10)：
-  - 使用未标准化的原始经度划分 4 个经度带，再在每个经度带内按未标准化原始纬度划分 4 个分位数子区域，
-    得到 m = 16 个保证非空、样本均衡的真实地理环境（绝不产生矩形网格空桶），名义权重 p_{0j} = n_j / N；
-  - 全部特征（含正则化截距项，保证全局强凸模数 sigma = lambda / N 严格成立）仅使用标准化连续数值列，
-    目标为标准化对数/中心化房价中位数；
-  - 评测 C0 (Full-Enum, 测试是否触发极点保护或高协调成本)、C1 (Delayed-CP)、C2 (Dual-Compact) 与 C2-single
-    在 delta in {0.10, 0.20} 及 P in {1, 2, 4} 下的表现（如实记录小规模数据集上的通信开销与并行效率）。
-"""
+"""3g 表 3.1。加州房价按经纬度划分为 16 区，比较转移半径 0.10 和 0.25。"""
 import argparse
 import csv
 import hashlib
@@ -82,12 +73,14 @@ def load_california_housing(csv_path):
 
 
 def main():
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--csv", default="data/california_housing.csv")
-    parser.add_argument("--output", default="results/3g_housing.jsonl")
-    parser.add_argument("--trace-output", default="")
-    parser.add_argument("--repeats", type=int, default=4)
+    parser.add_argument("--output", type=Path, default=Path(f"rerun/systematic/3g_housing_p{comm.size}.jsonl"))
     args = parser.parse_args()
+    if comm.size not in (1, 2, 4):
+        parser.error("房价实验使用 1、2 或 4 个进程")
+    if comm.bcast(args.output.exists() if comm.rank == 0 else None, root=0):
+        parser.error(f"输出已存在，请指定新文件：{args.output}")
 
     pack = load_california_housing(args.csv) if comm.rank == 0 else None
     X, y, group, meta = comm.bcast(pack, root=0)
@@ -97,20 +90,17 @@ def main():
     prob = DistributedRobustProblem(X, y, group, lam=10.0)
     run_robust_decomposition(prob, "C2", delta=0.10, tol=1e-3, max_outer=5)  # warmup
 
-    out_fp = trace_fp = None
+    out_fp = None
     if comm.rank == 0:
-        Path(args.output).parent.mkdir(parents=True, exist_ok=True)
-        out_fp = open(args.output, "w", encoding="utf-8")
-        if args.trace_output:
-            trace_fp = open(args.trace_output, "w", encoding="utf-8")
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        out_fp = args.output.open("x", encoding="utf-8")
 
-    # delta = 0.10 (16 组下极点数适中，C0 可枚举完成！) 与 delta = 0.25 (C0 超越 50,000 极点预算边界！)
     for d_val in (0.10, 0.25):
-        methods = ["C0", "C1", "C2", "C2-single"]
-        for rep in range(1, args.repeats + 1):
-            rot = methods[(rep - 1) % len(methods) :] + methods[: (rep - 1) % len(methods)]
-            for m_name in rot:
-                tr, end_r, _ = run_robust_decomposition(
+        # 保留原批次中两种方法的相对顺序。
+        for rep in range(1, 5):
+            methods = ("C0", "C2") if rep in (1, 4) else ("C2", "C0")
+            for m_name in methods:
+                _, end_r, _ = run_robust_decomposition(
                     prob, m_name, delta=d_val, tol=1e-5, max_outer=80, budget=60.0, max_vertices=50000
                 )
                 rec = dict(
@@ -124,17 +114,11 @@ def main():
                 )
                 if comm.rank == 0:
                     print(json.dumps(rec, allow_nan=False), file=out_fp, flush=True)
-                    if trace_fp and abs(d_val - 0.10) < 1e-9:
-                        for trow in tr:
-                            print(json.dumps(dict(trow, rep=rep, dataset="CaliforniaHousing"), allow_nan=False), file=trace_fp)
-                        trace_fp.flush()
         if comm.rank == 0:
             print(f"[3g-housing] p={comm.size} delta={d_val} done", flush=True)
 
     if out_fp:
         out_fp.close()
-    if trace_fp:
-        trace_fp.close()
 
 
 if __name__ == "__main__":

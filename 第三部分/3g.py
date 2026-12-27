@@ -204,10 +204,9 @@ def check():
                     L[0,0] = L[0,1]
                 R = rng.random(k)
                 direct = master(p, radius, L, R, None)[3]
-                for rows in (W,p[None,:]):
-                    q, _, _, value, _ = master(p, radius, L, R, rows)
-                    q = feasible(q,p,radius)
-                    error=max(error,abs(value-direct),abs(min(L@q+R)-direct))
+                q, _, _, value, _ = master(p, radius, L, R, W)
+                q = feasible(q,p,radius)
+                error=max(error,abs(value-direct),abs(min(L@q+R)-direct))
                 for row in L:
                     opt = master(p,radius,row[None,:],np.zeros(1),None)[3]
                     error = max(error, abs(worst(p,radius,row)@row-opt), abs(max(W@row)-opt))
@@ -218,7 +217,7 @@ def check():
               y=np.kron(np.arange(1.,5.),[1.,-1.,-1.,1.]), group=np.repeat(np.arange(4),2))
     prob=Problem(data,'cpu')
     test={}
-    for method in ['C0','C1','C2']:
+    for method in ['C0','C2']:
         z, r = solve(prob, method, .1, {}, None)
         assert abs(r['upper']-4.5)<1e-10 and abs(r['lower']-4.5)<1e-10 and r['status']=='solved'
         test[method]=[r['lower'],r['upper']]
@@ -227,35 +226,41 @@ def check():
 
 
 if __name__ == '__main__':
-    parser=argparse.ArgumentParser()
-    parser.add_argument('batch',choices=['check','pilot','main','extra'])
-    parser.add_argument('output',nargs='?')
-    args=parser.parse_args()
-    if args.batch=='check':
+    parser = argparse.ArgumentParser(description="MovieLens 1M 的分布式鲁棒回归")
+    parser.add_argument('batch', nargs='?', choices=['check', 'main', 'extra'], default='main')
+    parser.add_argument('output', type=Path, nargs='?')
+    args = parser.parse_args()
+    if args.batch == 'check':
         check()
         sys.exit()
-    if not args.output or comm.bcast(Path(args.output).exists() if comm.rank==0 else None,root=0):
-        raise ValueError('需要新输出文件路径')
-    fp=open(args.output,'x',encoding='utf8') if comm.rank==0 else None
-    with np.load(HERE.parent/'实验/data/ml-1m.npz') as f:
-        data=dict(f)
-    regular=data['group']
-    fine=np.searchsorted(FINE,np.bincount(data['u']),side='right')
-    batches=[(regular,.1),(fine,.2)] if args.batch!='extra' else [(regular,.05),(regular,.2),(regular,.1),(fine,.2)]
+    if comm.size not in (1, 2, 4) or (args.batch == 'extra' and comm.size != 4):
+        parser.error('main 使用 1、2 或 4 个进程，extra 使用 4 个进程')
+    filename = 'extra.jsonl' if args.batch == 'extra' else f'main-p{comm.size}.jsonl'
+    output = args.output or Path('rerun') / filename
+    if comm.bcast(output.exists() if comm.rank == 0 else None, root=0):
+        parser.error(f'输出已存在，请指定新文件：{output}')
+
+    with np.load(HERE.parent / '实验/data/ml-1m.npz') as f:
+        data = dict(f)
+    if args.batch == 'main':
+        data['group'] = np.searchsorted(FINE, np.bincount(data['u']), side='right')
+    P = Problem(data, 'cpu')
+    groups = len(P.share)
+    assert groups == (12 if args.batch == 'main' else 4)
     # 启动 LP 运行库，不使用评分数据或任何候选解。
-    master(np.ones(2)/2,.1,np.array([[0.,1.]]),np.zeros(1),None)
-    for group,delta in batches:
-        data['group']=group
-        P=Problem(data,'cpu')
-        J=len(P.share)
-        methods=['C0','C1','C2']
-        if args.batch=='extra' and (J==12 or delta==.1):
-            methods=['C2cold', 'C2single']
-        for rep in range(1, 2 if args.batch=='pilot' else 4):
-            for method in methods[rep-1:]+methods[:rep-1]:
-                _, row=solve(P, method, delta, dict(dataset='ml-1m',p=comm.size,rep=rep,groups=J), fp)
-                if fp:
-                    print(J,delta,rep,method,row['status'],row['iteration'],row['scenarios'],
-                          round(row['seconds'],4),round(row['score'],8),row['mixed'],flush=True)
+    master(np.ones(2)/2, .1, np.array([[0., 1.]]), np.zeros(1), None)
+    fp = None
+    if comm.rank == 0:
+        output.parent.mkdir(parents=True, exist_ok=True)
+        fp = output.open('x', encoding='utf8')
+    # 保留原批次中两种方法的相对顺序。
+    for rep in range(1, 4):
+        methods = ('C0', 'C2') if rep == 1 else ('C2', 'C0')
+        for method in methods:
+            meta = dict(dataset='ml-1m', p=comm.size, rep=rep, groups=groups)
+            _, row = solve(P, method, .20, meta, fp)
+            if fp:
+                print(groups, .20, rep, method, row['status'], row['iteration'], row['scenarios'],
+                      round(row['seconds'], 4), round(row['score'], 8), row['mixed'], flush=True)
     if fp:
         fp.close()
