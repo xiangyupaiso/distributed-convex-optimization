@@ -6,7 +6,7 @@
 
 [![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](LICENSE)
 
-仓库地址：<https://github.com/xiangyupaiso/distributed-convex-optimization>　·　许可证：[MIT + NO CLAUDE（MITNC-1.0）](LICENSE)　·　引用格式：[CITATION.cff](CITATION.cff)
+仓库地址：<https://github.com/xiangyupaiso/distributed-convex-optimization>　·　许可证：[MIT + NO CLAUDE（MITNC-1.0）](LICENSE)　·　引用格式：[CITATION.cff](CITATION.cff)　·　[AI 使用说明](AI使用说明.md)
 
 ## 仓库结构与目录说明
 
@@ -16,6 +16,7 @@
 .
 ├── README.md                  # 仓库首页：结果速览、数据与源码索引、复现与引用说明
 ├── FILES.sha256               # 仓库文件 SHA-256 校验清单
+├── AI使用说明.md              # 写作与实验过程中 AI 工具的参与范围说明
 ├── LICENSE / CITATION.cff     # MITNC-1.0 许可证与 GitHub 标准引用元数据
 ├── 数据/                      # MovieLens 与三个跨领域公开集的下载、许可、转换与 SHA-256
 ├── 实验/                      # 1k 交替最小化与 2g 非线性约束：主批 + 系统边界批
